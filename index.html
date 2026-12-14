@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TokenCheck: a plain-language health check for OM tokens</title>
+<meta name="description" content="Paste an OM token address and get a plain-language health report: holders, concentration, team share, locks and trading.">
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262a33; --text: #e8eaee; --muted: #9aa1ad;
+    --good: #3fb97a; --warn: #e0a83a; --bad: #e5534b; --accent: #7c8cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; }
+  h1 { font-size: 32px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h1 span { color: var(--accent); }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font: inherit; font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { padding: 12px 18px; border-radius: 10px; border: 0; background: var(--accent); color: #0b0d12;
+    font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  .status { margin: 16px 0 0; color: var(--muted); min-height: 1.5em; }
+  .status.error { color: var(--bad); }
+  #report { margin-top: 24px; display: none; }
+  .head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  .head img { width: 48px; height: 48px; border-radius: 10px; background: var(--panel); object-fit: cover; }
+  .head h2 { margin: 0; font-size: 22px; }
+  .head .sym { color: var(--muted); font-size: 14px; }
+  .verdict { padding: 16px 18px; border-radius: 12px; margin-bottom: 16px; border: 1px solid var(--line); background: var(--panel); }
+  .verdict strong { display: block; font-size: 18px; margin-bottom: 2px; }
+  .verdict.good { border-color: var(--good); } .verdict.good strong { color: var(--good); }
+  .verdict.warn { border-color: var(--warn); } .verdict.warn strong { color: var(--warn); }
+  .verdict.bad  { border-color: var(--bad); }  .verdict.bad strong  { color: var(--bad); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 16px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .stat .k { color: var(--muted); font-size: 13px; }
+  .stat .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  ul.checks { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  ul.checks li { display: flex; gap: 12px; padding: 14px 16px; background: var(--panel); border-top: 1px solid var(--line); }
+  ul.checks li:first-child { border-top: 0; }
+  .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; margin-top: 7px; }
+  .dot.good { background: var(--good); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .dot.info { background: var(--muted); }
+  .checks b { display: block; }
+  .checks p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  h3 { font-size: 16px; margin: 28px 0 10px; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px; }
+  .links a { color: var(--accent); text-decoration: none; border: 1px solid var(--line); padding: 6px 10px; border-radius: 8px; font-size: 14px; }
+  .links a:hover { border-color: var(--accent); }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 16px; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Token<span>Check</span></h1>
+  <p class="lead">Paste an OM token address and get a plain-language health report: who holds it, how much the team owns, whether team tokens are locked, and whether people are really trading it.</p>
+
+  <form id="f">
+    <input id="ca" placeholder="Token address, e.g. 6fv4…HUgom" autocomplete="off" spellcheck="false" aria-label="Token address">
+    <button id="go" type="submit">Check</button>
+  </form>
+  <div id="status" class="status" role="status"></div>
+
+  <section id="report" aria-live="polite">
+    <div class="head">
+      <img id="logo" alt="">
+      <div><h2 id="name"></h2><div class="sym" id="sym"></div></div>
+    </div>
+    <div id="verdict" class="verdict"></div>
+    <div class="stats" id="stats"></div>
+    <ul class="checks" id="checks"></ul>
+    <h3>Look deeper</h3>
+    <div class="links" id="links"></div>
+  </section>
+
+  <footer>
+    TokenCheck reads public on-chain data through <a href="https://rugcheck.xyz" target="_blank" rel="noopener">RugCheck</a>
+    and <a href="https://dexscreener.com" target="_blank" rel="noopener">DexScreener</a>. It is a quick guide, not financial advice:
+    a token can pass every check and still lose all its value.
+  </footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+const fmtUsd = (n) => n == null || isNaN(n) ? "–" :
+  "$" + (n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : n >= 1 ? n.toFixed(2) : n.toPrecision(3));
+const fmtPct = (n) => n == null || isNaN(n) ? "–" : (n < 0.1 && n > 0 ? "<0.1" : n.toFixed(1)) + "%";
+const short = (a) => a.slice(0, 4) + "…" + a.slice(-4);
+
+function el(tag, attrs = {}, text) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+async function getJson(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+function analyse(rc, pairs) {
+  const supply = rc.token?.supply || 0;
+  const pct = (raw) => supply ? (raw / supply) * 100 : 0;
+
+  // Accounts that belong to a trading pool are not "holders" in the usual sense.
+  const pool = new Set();
+  for (const m of rc.markets || []) {
+    for (const k of ["liquidityA", "liquidityB"]) if (m[k]) pool.add(m[k]);
+    for (const k of ["liquidityAAccount", "liquidityBAccount"]) if (m[k]?.owner) pool.add(m[k].owner);
+  }
+  for (const [addr, info] of Object.entries(rc.knownAccounts || {})) {
+    if (/amm|pool|market|lock/i.test(info?.type || "")) pool.add(addr);
+  }
+  const holders = (rc.topHolders || []).filter(h => !pool.has(h.address) && !pool.has(h.owner));
+  // Measure concentration against tokens outside the pools (what people actually hold).
+  const poolPct = (rc.topHolders || []).filter(h => pool.has(h.address) || pool.has(h.owner)).reduce((s, h) => s + (h.pct || 0), 0);
+  const circ = Math.max(100 - poolPct, 0.0001);
+  const top1 = Math.min(((holders[0]?.pct ?? 0) / circ) * 100, 100);
+  const top10 = Math.min((holders.slice(0, 10).reduce((s, h) => s + (h.pct || 0), 0) / circ) * 100, 100);
+  const teamPct = pct(rc.creatorBalance || 0);
+  const lockers = Object.values(rc.lockers || {});
+  const lockedPct = lockers.reduce((s, l) => s + pct(Number(l.amount ?? l.tokenAmount ?? 0)), 0);
+
+  const pair = (pairs || []).sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))[0];
+  const curveOnly = (rc.markets || []).length > 0 && (rc.markets || []).every(m => /dbc|curve/i.test(m.marketType || ""));
+  const vol24 = pair?.volume?.h24 ?? null;
+  const tx24 = pair ? (pair.txns?.h24?.buys || 0) + (pair.txns?.h24?.sells || 0) : null;
+
+  const checks = [];
+  const add = (level, title, text) => checks.push({ level, title, text });
+
+  const n = rc.totalHolders ?? holders.length;
+  add(n >= 100 ? "good" : n >= 25 ? "warn" : "bad", `${n.toLocaleString()} holders`,
+    n >= 100 ? "A healthy number of wallets hold this token." :
+    n >= 25 ? "Some holders, but still a small community. Few wallets can move the price a lot." :
+    "Very few holders. Almost anyone selling will move the price sharply.");
+
+  add(top1 > 20 || top10 > 50 ? "bad" : top1 > 10 || top10 > 35 ? "warn" : "good",
+    `Biggest holder has ${fmtPct(top1)} of tokens in circulation, top 10 have ${fmtPct(top10)}`,
+    (top1 > 20 || top10 > 50 ? "Heavy concentration: a few wallets could crash the price by selling." :
+    top1 > 10 || top10 > 35 ? "Somewhat concentrated. Worth watching the largest wallets." :
+    "Tokens are spread across many wallets.") +
+    (poolPct > 1 ? ` ${fmtPct(poolPct)} of the supply sits in trading pools and is not counted here.` : ""));
+
+  add(teamPct > 10 ? "bad" : "good", `Creator wallet holds ${fmtPct(teamPct)}`,
+    teamPct > 10 ? "More than 10%. The OM hackathon allows the team 10% at most." :
+    "Within the 10% team limit used by the OM hackathon. Other team wallets are not checked here.");
+
+  if (teamPct > 0.5) {
+    add(lockedPct > 0 ? "good" : "warn", lockedPct > 0 ? `${fmtPct(lockedPct)} of supply is locked` : "No locked tokens found",
+      lockedPct > 0 ? "Some tokens sit in a lock and cannot be sold until it ends." :
+      "The team holds tokens but no lock was found. Team tokens can be sold at any time.");
+  }
+
+  const mintOff = !rc.token?.mintAuthority, freezeOff = !rc.token?.freezeAuthority;
+  add(mintOff && freezeOff ? "good" : "bad",
+    mintOff && freezeOff ? "No one can create more tokens or freeze wallets" :
+    !mintOff ? "Someone can still create more tokens" : "Someone can still freeze holders' wallets",
+    mintOff && freezeOff ? "The creator gave up these powers, as expected for a fair launch." :
+    "This is a serious warning sign: the supply or your wallet is not fully in your control.");
+
+  if ((rc.graphInsidersDetected || 0) > 0) {
+    add("bad", `${rc.graphInsidersDetected} linked insider wallets detected`,
+      "Wallets that appear connected to each other or to the creator. This can mean bundled buys or hidden team supply.");
+  }
+
+  if (pair) {
+    add(vol24 >= 1000 && tx24 >= 20 ? "good" : vol24 > 0 ? "warn" : "bad",
+      `${fmtUsd(vol24)} traded in 24h across ${tx24} trades`,
+      vol24 >= 1000 && tx24 >= 20 ? "Real, steady trading activity." :
+      vol24 > 0 ? "Light trading. Prices can jump on a single trade." : "No trades in the last 24 hours.");
+  } else {
+    add("warn", "No trading pair found", "This token has no market listed on DexScreener yet.");
+  }
+
+  add("info", curveOnly ? "Still on its launch curve" : "Graduated to an open market",
+    curveOnly ? "The token is still on its starting bonding curve and has not graduated yet." :
+    "The token has left its launch curve and trades in a regular pool.");
+
+  for (const r of rc.risks || []) {
+    const lvl = r.level === "danger" ? "bad" : "warn";
+    if (!checks.some(c => c.title === r.name)) add(lvl, r.name, r.description || "Flagged by RugCheck.");
+  }
+
+  const bad = checks.filter(c => c.level === "bad").length;
+  const warn = checks.filter(c => c.level === "warn").length;
+  const verdict = bad ? { level: "bad", title: "High risk", text: `${bad} serious issue${bad > 1 ? "s" : ""} found. Read the red items below before going near this token.` }
+    : warn ? { level: "warn", title: "Be careful", text: `No serious issues, but ${warn} thing${warn > 1 ? "s" : ""} to watch.` }
+    : { level: "good", title: "Looks healthy", text: "No warning signs in the public data. That is not a guarantee." };
+
+  return { checks, verdict, pair, n, top10, teamPct };
+}
+
+function render(mint, rc, pairs) {
+  const a = analyse(rc, pairs);
+  const meta = rc.tokenMeta || rc.fileMeta || {};
+  $("name").textContent = meta.name || pairs?.[0]?.baseToken?.name || "Unknown token";
+  $("sym").textContent = (meta.symbol ? "$" + meta.symbol + " · " : "") + short(mint);
+  const img = rc.fileMeta?.image || a.pair?.info?.imageUrl;
+  if (img && /^https:\/\//.test(img)) { $("logo").src = img; $("logo").style.display = ""; } else $("logo").style.display = "none";
+
+  const v = $("verdict");
+  v.className = "verdict " + a.verdict.level;
+  v.replaceChildren(el("strong", {}, a.verdict.title), document.createTextNode(a.verdict.text));
+
+  const stats = [
+    ["Price", a.pair ? fmtUsd(Number(a.pair.priceUsd)) : "–"],
+    ["Market cap", fmtUsd(a.pair?.marketCap ?? a.pair?.fdv)],
+    ["Liquidity", fmtUsd(a.pair?.liquidity?.usd ?? rc.totalMarketLiquidity)],
+    ["Holders", a.n.toLocaleString()],
+  ];
+  $("stats").replaceChildren(...stats.map(([k, val]) => {
+    const d = el("div", { class: "stat" });
+    d.append(el("div", { class: "k" }, k), el("div", { class: "v" }, val));
+    return d;
+  }));
+
+  $("checks").replaceChildren(...a.checks.map(c => {
+    const li = el("li");
+    const body = el("div");
+    body.append(el("b", {}, c.title), el("p", {}, c.text));
+    li.append(el("span", { class: "dot " + c.level, "aria-label": c.level }), body);
+    return li;
+  }));
+
+  const links = [
+    ["RugCheck report", `https://rugcheck.xyz/tokens/${mint}`],
+    ["DexScreener chart", a.pair?.url || `https://dexscreener.com/solana/${mint}`],
+    ["Solscan holders", `https://solscan.io/token/${mint}#holders`],
+  ];
+  $("links").replaceChildren(...links.map(([t, href]) => el("a", { href, target: "_blank", rel: "noopener" }, t)));
+  $("report").style.display = "block";
+}
+
+async function check(mint) {
+  const status = $("status");
+  $("report").style.display = "none";
+  status.className = "status";
+  if (!B58.test(mint)) { status.className = "status error"; status.textContent = "That doesn't look like a Solana token address."; return; }
+  $("go").disabled = true;
+  status.textContent = "Reading on-chain data…";
+  try {
+    const [rc, pairs] = await Promise.all([
+      getJson(`https://api.rugcheck.xyz/v1/tokens/${mint}/report`),
+      getJson(`https://api.dexscreener.com/tokens/v1/solana/${mint}`).catch(() => []),
+    ]);
+    if (!rc?.token) throw new Error("not a token");
+    render(mint, rc, Array.isArray(pairs) ? pairs : []);
+    status.textContent = "";
+    history.replaceState(null, "", "?ca=" + mint);
+  } catch (e) {
+    status.className = "status error";
+    status.textContent = "Couldn't read this token. Check the address, or try again in a minute.";
+  } finally {
+    $("go").disabled = false;
+  }
+}
+
+$("f").addEventListener("submit", (e) => { e.preventDefault(); check($("ca").value.trim()); });
+const initial = new URLSearchParams(location.search).get("ca");
+if (initial) { $("ca").value = initial; check(initial.trim()); }
+</script>
+</body>
+</html>
